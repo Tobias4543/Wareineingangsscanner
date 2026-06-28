@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wareneingang Scanner</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #F0EDE8; --surface: #FFF; --ink: #1A1A1A; --ink-muted: #6B6B6B;
+    --accent: #2B5BFF; --accent-light: #EBF0FF; --border: #D8D4CE;
+    --success: #1A7A4A; --success-bg: #E8F5EE; --warn: #B45309; --warn-bg: #FEF3C7;
+    --mono: 'IBM Plex Mono', monospace; --sans: 'IBM Plex Sans', sans-serif;
+  }
+  body { font-family: var(--sans); background: var(--bg); color: var(--ink); min-height: 100vh; }
+
+  header { background: var(--ink); color: #fff; padding: 16px 28px; display: flex; align-items: center; gap: 12px; }
+  header .logo { font-family: var(--mono); font-size: 13px; letter-spacing: .12em; text-transform: uppercase; }
+  header .tagline { font-size: 11px; color: rgba(255,255,255,.4); margin-left: auto; font-family: var(--mono); }
+  header .powered { font-size: 10px; color: rgba(255,255,255,.3); font-family: var(--mono); margin-left: 8px; }
+
+  .main { max-width: 860px; margin: 0 auto; padding: 28px 20px 80px; display: flex; flex-direction: column; gap: 18px; }
+
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 2px; overflow: hidden; }
+  .panel-header { background: var(--ink); color: #fff; padding: 9px 16px; font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; display: flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; }
+  .panel-header .num { color: #2B5BFF; font-weight: 600; }
+  .panel-header .toggle { margin-left: auto; font-size: 14px; transition: transform .2s; }
+  .panel-header.collapsed .toggle { transform: rotate(-90deg); }
+  .panel-header.nocollapse { cursor: default; }
+  .panel-body { padding: 18px; }
+  .panel-body.hidden { display: none; }
+
+  /* API Key */
+  .key-row { display: flex; gap: 10px; align-items: center; }
+  .key-input { flex: 1; font-family: var(--mono); font-size: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 2px; background: #FAFAF8; outline: none; transition: border-color .15s; color: var(--ink); }
+  .key-input:focus { border-color: var(--accent); }
+  .key-status { font-size: 11px; font-family: var(--mono); margin-top: 7px; }
+  .key-status.ok { color: var(--success); }
+  .key-status.missing { color: #C0392B; }
+
+  /* Inventory */
+  .drop-zone { border: 2px dashed var(--border); border-radius: 2px; padding: 28px 16px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; position: relative; }
+  .drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent); background: var(--accent-light); }
+  .drop-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .drop-label strong { color: var(--accent); display: block; margin-bottom: 4px; font-size: 14px; }
+  .drop-label { font-size: 13px; color: var(--ink-muted); }
+
+  .inv-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .inv-pill { font-size: 11px; font-family: var(--mono); padding: 3px 9px; background: var(--success-bg); color: var(--success); border: 1px solid #B7DEC9; border-radius: 20px; }
+  .inv-count { font-size: 12px; font-family: var(--mono); color: var(--success); margin-top: 8px; font-weight: 600; }
+
+  /* Photo */
+  .upload-zone { border: 2px dashed var(--border); border-radius: 2px; padding: 36px 16px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s; position: relative; }
+  .upload-zone:hover, .upload-zone.drag-over { border-color: var(--accent); background: var(--accent-light); }
+  .upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+  .upload-icon { font-size: 28px; margin-bottom: 8px; }
+  .upload-label strong { color: var(--accent); display: block; margin-bottom: 4px; }
+  .upload-label { font-size: 13px; color: var(--ink-muted); }
+  .preview-img { width: 100%; max-height: 220px; object-fit: contain; border: 1px solid var(--border); border-radius: 2px; margin-top: 12px; display: none; }
+
+  /* Buttons */
+  .btn { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: #fff; border: none; border-radius: 2px; padding: 11px 24px; font-family: var(--sans); font-size: 14px; font-weight: 500; cursor: pointer; transition: background .15s, opacity .15s; }
+  .btn:hover { background: #1A44D6; }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn-sm { padding: 7px 14px; font-size: 12px; }
+  .btn-ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .btn-ghost:hover { background: var(--accent-light); }
+
+  .hint { font-size: 11px; color: var(--ink-muted); margin-top: 7px; line-height: 1.5; font-family: var(--mono); }
+
+  /* Output */
+  .output-wrap { position: relative; }
+  .output-box { background: #FAFAF8; border: 1px solid var(--border); border-radius: 2px; padding: 16px; font-family: var(--mono); font-size: 13px; line-height: 1.9; white-space: pre-wrap; min-height: 100px; color: var(--ink); }
+  .output-box.empty { color: var(--ink-muted); font-style: italic; font-size: 12px; }
+  .copy-btn { position: absolute; top: 10px; right: 10px; background: var(--ink); color: #fff; border: none; border-radius: 2px; padding: 5px 12px; font-size: 11px; font-family: var(--mono); cursor: pointer; transition: background .15s; }
+  .copy-btn:hover { background: var(--accent); }
+
+  /* Status */
+  .status { display: flex; align-items: center; gap: 8px; font-size: 12px; font-family: var(--mono); padding: 9px 13px; border-radius: 2px; margin-top: 12px; }
+  .status.loading { background: var(--accent-light); color: var(--accent); }
+  .status.success { background: var(--success-bg); color: var(--success); }
+  .status.error { background: #FDECEA; color: #C0392B; }
+  .spinner { width: 13px; height: 13px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; flex-shrink: 0; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .ready-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .ready-txt { font-size: 11px; font-family: var(--mono); color: var(--ink-muted); }
+  .ready-txt.ok { color: var(--success); }
+
+  .progress-bar-wrap { height: 4px; background: var(--border); border-radius: 2px; margin-top: 10px; display: none; }
+  .progress-bar { height: 100%; background: var(--accent); border-radius: 2px; transition: width .3s; width: 0%; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">▣ Wareneingang · Scanner</div>
+  <div class="tagline">KI-gestützte Artikel-Zuordnung</div>
+  <div class="powered">powered by Google Gemini</div>
+</header>
+
+<div class="main">
+
+  <!-- API KEY -->
+  <div class="panel" id="panelKey">
+    <div class="panel-header" onclick="togglePanel('Key')">
+      <span class="num">00</span> API-Key (einmalig einrichten)
+      <span class="toggle">▾</span>
+    </div>
+    <div class="panel-body" id="bodyKey">
+      <div class="key-row">
+        <input class="key-input" type="password" id="apiKeyInput" placeholder="AIzaSy..." oninput="saveKey()">
+        <button class="btn btn-sm btn-ghost" onclick="toggleKeyVisible()">Anzeigen</button>
+      </div>
+      <div class="key-status missing" id="keyStatus">⚠ Kein API-Key eingetragen</div>
+      <div class="hint">Der Key wird nur lokal in deinem Browser gespeichert — er verlässt nie dieses Gerät.<br>
+      Kostenlos erstellen unter: <strong>aistudio.google.com → "Get API Key" → "Create API Key"</strong><br>
+      Kein Kreditkarte erforderlich!</div>
+    </div>
+  </div>
+
+  <!-- INVENTAR -->
+  <div class="panel" id="panelInventar">
+    <div class="panel-header" onclick="togglePanel('Inventar')">
+      <span class="num">01</span> Inventar laden
+      <span class="toggle">▾</span>
+    </div>
+    <div class="panel-body" id="bodyInventar">
+      <div class="drop-zone" id="invZone">
+        <input type="file" accept=".csv,.txt" id="invInput" onchange="loadInventarFile(event)">
+        <div class="drop-label">
+          <strong>Inventar-Datei auswählen oder ablegen</strong>
+          CSV oder TXT — ein Artikel pro Zeile, erste Spalte = Artikelname
+        </div>
+      </div>
+      <div class="progress-bar-wrap" id="progressWrap">
+        <div class="progress-bar" id="progressBar"></div>
+      </div>
+      <div id="invLoaded" style="display:none; margin-top:12px; border-top:1px solid var(--border); padding-top:12px;">
+        <div class="inv-count" id="invCount"></div>
+        <div class="inv-pills" id="invPills"></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Tipp: Auch sehr große Dateien (200.000+ Artikel) werden unterstützt — die Suche läuft lokal im Browser.
+      </div>
+    </div>
+  </div>
+
+  <!-- FOTO -->
+  <div class="panel" id="panelFoto">
+    <div class="panel-header" onclick="togglePanel('Foto')">
+      <span class="num">02</span> Lieferschein-Foto hochladen
+      <span class="toggle">▾</span>
+    </div>
+    <div class="panel-body" id="bodyFoto">
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" accept="image/*" id="fileInput" onchange="handleFile(event)">
+        <div class="upload-icon">📷</div>
+        <div class="upload-label">
+          <strong>Foto auswählen oder ablegen</strong>
+          JPG, PNG, WEBP — Handyfoto geeignet
+        </div>
+      </div>
+      <img id="previewImg" class="preview-img" alt="Vorschau">
+    </div>
+  </div>
+
+  <!-- SCAN -->
+  <div class="panel">
+    <div class="panel-body">
+      <div class="ready-bar">
+        <button class="btn" id="scanBtn" onclick="runScan()" disabled>⚡ Artikel zuordnen</button>
+        <span class="ready-txt" id="readyTxt">API-Key, Inventar und Foto werden benötigt</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ERGEBNIS -->
+  <div class="panel">
+    <div class="panel-header nocollapse">
+      <span class="num">03</span> Wareneingangsliste — bereit zum Einfügen
+    </div>
+    <div class="panel-body">
+      <div class="output-wrap">
+        <div class="output-box empty" id="outputBox">Das Ergebnis erscheint hier — fertig zum Kopieren ins Warenwirtschaftssystem …</div>
+        <button class="copy-btn" id="copyBtn" onclick="copyOutput()" style="display:none">Kopieren</button>
+      </div>
+      <div id="statusMsg"></div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────
+  let inventar = [];
+  let imageBase64 = null;
+  let imageMediaType = 'image/jpeg';
+  let keyReady = false, invReady = false, photoReady = false;
+
+  // ── API Key ────────────────────────────────────────
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem('we_api_key');
+    if (saved) {
+      document.getElementById('apiKeyInput').value = saved;
+      setKeyReady(true);
+      collapsePanel('Key');
+    }
+  });
+
+  function saveKey() {
+    const val = document.getElementById('apiKeyInput').value.trim();
+    if (val.length > 10) {
+      localStorage.setItem('we_api_key', val);
+      setKeyReady(true);
+    } else {
+      setKeyReady(false);
+    }
+  }
+
+  function setKeyReady(ok) {
+    keyReady = ok;
+    const st = document.getElementById('keyStatus');
+    st.textContent = ok ? '✓ API-Key gespeichert' : '⚠ Kein gültiger API-Key';
+    st.className = 'key-status ' + (ok ? 'ok' : 'missing');
+    updateBtn();
+  }
+
+  function toggleKeyVisible() {
+    const inp = document.getElementById('apiKeyInput');
+    inp.type = inp.type === 'password' ? 'text' : 'password';
+  }
+
+  // ── Panel toggle ───────────────────────────────────
+  function togglePanel(name) {
+    const header = document.querySelector('#panel' + name + ' .panel-header');
+    const body = document.getElementById('body' + name);
+    header.classList.toggle('collapsed');
+    body.classList.toggle('hidden');
+  }
+  function collapsePanel(name) {
+    document.querySelector('#panel' + name + ' .panel-header').classList.add('collapsed');
+    document.getElementById('body' + name).classList.add('hidden');
+  }
+
+  // ── Inventar laden ─────────────────────────────────
+  const invZone = document.getElementById('invZone');
+  invZone.addEventListener('dragover', e => { e.preventDefault(); invZone.classList.add('drag-over'); });
+  invZone.addEventListener('dragleave', () => invZone.classList.remove('drag-over'));
+  invZone.addEventListener('drop', e => {
+    e.preventDefault(); invZone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) loadInventarFile({ target: { files: [f] } });
+  });
+
+  function loadInventarFile(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    document.getElementById('progressWrap').style.display = 'block';
+    document.getElementById('progressBar').style.width = '30%';
+
+    const reader = new FileReader();
+    reader.onload = ev => {
+      document.getElementById('progressBar').style.width = '70%';
+      const text = ev.target.result;
+      // Parse: first column, comma or semicolon separated
+      const lines = text.split(/\r?\n/)
+        .map(l => l.split(/[,;]/)[0].trim())
+        .filter(Boolean);
+      inventar = lines;
+      document.getElementById('progressBar').style.width = '100%';
+      setTimeout(() => {
+        document.getElementById('progressWrap').style.display = 'none';
+        showInvLoaded();
+      }, 400);
+    };
+    reader.readAsText(file, 'UTF-8');
+  }
+
+  function showInvLoaded() {
+    document.getElementById('invCount').textContent = '✓ ' + inventar.length.toLocaleString('de') + ' Artikel geladen';
+    const pills = document.getElementById('invPills');
+    pills.innerHTML = inventar.slice(0, 20).map(a => '<span class="inv-pill">' + esc(a) + '</span>').join('');
+    if (inventar.length > 20) pills.innerHTML += '<span class="inv-pill">+' + (inventar.length - 20).toLocaleString('de') + ' weitere</span>';
+    document.getElementById('invLoaded').style.display = 'block';
+    invReady = true;
+    updateBtn();
+    setTimeout(() => collapsePanel('Inventar'), 500);
+  }
+
+  // ── Foto ───────────────────────────────────────────
+  const uz = document.getElementById('uploadZone');
+  uz.addEventListener('dragover', e => { e.preventDefault(); uz.classList.add('drag-over'); });
+  uz.addEventListener('dragleave', () => uz.classList.remove('drag-over'));
+  uz.addEventListener('drop', e => {
+    e.preventDefault(); uz.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f) handleFile({ target: { files: [f] } });
+  });
+
+  function handleFile(e) {
+    const f = e.target.files[0];
+    if (!f) return;
+    imageMediaType = f.type || 'image/jpeg';
+    const reader = new FileReader();
+    reader.onload = ev => {
+      imageBase64 = ev.target.result.split(',')[1];
+      document.getElementById('previewImg').src = ev.target.result;
+      document.getElementById('previewImg').style.display = 'block';
+      photoReady = true;
+      updateBtn();
+      setTimeout(() => collapsePanel('Foto'), 500);
+    };
+    reader.readAsDataURL(f);
+  }
+
+  // ── Button state ───────────────────────────────────
+  function updateBtn() {
+    const btn = document.getElementById('scanBtn');
+    const txt = document.getElementById('readyTxt');
+    const all = keyReady && invReady && photoReady;
+    btn.disabled = !all;
+    if (all) {
+      txt.textContent = '✓ Bereit — ' + inventar.length.toLocaleString('de') + ' Artikel im Inventar';
+      txt.className = 'ready-txt ok';
+    } else {
+      const missing = [];
+      if (!keyReady) missing.push('API-Key');
+      if (!invReady) missing.push('Inventar');
+      if (!photoReady) missing.push('Foto');
+      txt.textContent = 'Noch fehlend: ' + missing.join(', ');
+      txt.className = 'ready-txt';
+    }
+  }
+
+  // ── Local pre-filter ───────────────────────────────
+  // Extract keywords from a string (alphanumeric tokens, min 2 chars)
+  function tokenize(str) {
+    return str.toLowerCase().match(/[a-z0-9äöüß]{2,}/g) || [];
+  }
+
+  // Score: how many query tokens appear in candidate
+  function scoreMatch(queryTokens, candidate) {
+    const cand = candidate.toLowerCase();
+    let score = 0;
+    for (const t of queryTokens) {
+      if (cand.includes(t)) score++;
+    }
+    return score;
+  }
+
+  // Find top N candidates from inventar matching query string
+  function findCandidates(queryStr, topN = 40) {
+    const tokens = tokenize(queryStr);
+    if (!tokens.length) return inventar.slice(0, topN);
+    const scored = inventar.map(item => ({ item, score: scoreMatch(tokens, item) }));
+    scored.sort((a, b) => b.score - a.score);
+    // Only return items with at least 1 match
+    return scored.filter(x => x.score > 0).slice(0, topN).map(x => x.item);
+  }
+
+  // ── Main scan ──────────────────────────────────────
+  async function runScan() {
+    if (!keyReady || !invReady || !imageBase64) return;
+    const apiKey = localStorage.getItem('we_api_key');
+    const outputBox = document.getElementById('outputBox');
+    outputBox.classList.remove('empty');
+    outputBox.textContent = '';
+    document.getElementById('copyBtn').style.display = 'none';
+    document.getElementById('scanBtn').disabled = true;
+
+    const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+
+    // STEP 1: Extract raw articles from image
+    setStatus('loading', 'Schritt 1/2 — Artikel werden aus dem Lieferschein gelesen …');
+
+    let rawArticles = '';
+    try {
+      const r1 = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{
+            parts: [
+              { inline_data: { mime_type: imageMediaType, data: imageBase64 } },
+              { text: 'Liste alle Artikel aus diesem Lieferschein auf. Format: eine Zeile pro Artikel mit Menge. Nur die Liste, kein Kommentar.' }
+            ]
+          }]
+        })
+      });
+      const d1 = await r1.json();
+      if (d1.error) throw new Error(d1.error.message);
+      rawArticles = d1.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    } catch (err) {
+      setStatus('error', 'Fehler beim Lesen des Lieferscheins: ' + err.message);
+      document.getElementById('scanBtn').disabled = false;
+      return;
+    }
+
+    // STEP 2: Local pre-filter + AI matching
+    setStatus('loading', 'Schritt 2/2 — Artikel werden im Inventar zugeordnet …');
+
+    const rawLines = rawArticles.split('\n').map(l => l.trim()).filter(Boolean);
+    let context = '';
+    for (const line of rawLines) {
+      const cands = findCandidates(line, 40);
+      context += `\nLieferschein: "${line}"\nKandidaten: ${cands.length ? cands.join(', ') : '(keine gefunden)'}\n`;
+    }
+
+    const systemPrompt = `Du bist ein Warenwirtschafts-Assistent. Ordne jeden Lieferschein-Artikel dem passenden Kandidaten aus dem Inventar zu.
+REGELN:
+- Wähle immer den am besten passenden Kandidaten (alle Eigenschaften müssen stimmen).
+- Format pro Zeile: [Inventar-Schreibweise] – [Menge]
+- Falls kein Kandidat passt: ⚠ [Original] – [Menge] (nicht im Inventar)
+- Nur die Liste, kein Kommentar.`;
+
+    try {
+      const r2 = await fetch(GEMINI_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ parts: [{ text: context }] }]
+        })
+      });
+      const d2 = await r2.json();
+      if (d2.error) throw new Error(d2.error.message);
+      const result = d2.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      outputBox.textContent = result;
+      document.getElementById('copyBtn').style.display = 'block';
+      setStatus('success', 'Fertig — Liste bereit zum Kopieren ins Warenwirtschaftssystem.');
+    } catch (err) {
+      outputBox.classList.add('empty');
+      outputBox.textContent = 'Fehler bei der Zuordnung.';
+      setStatus('error', 'Fehler: ' + err.message);
+    } finally {
+      document.getElementById('scanBtn').disabled = false;
+    }
+  }
+
+  // ── Helpers ────────────────────────────────────────
+  function setStatus(type, msg) {
+    const el = document.getElementById('statusMsg');
+    const icon = type === 'loading' ? '<div class="spinner"></div>' : type === 'success' ? '✓' : '✗';
+    el.innerHTML = '<div class="status ' + type + '">' + icon + ' ' + msg + '</div>';
+  }
+
+  function copyOutput() {
+    navigator.clipboard.writeText(document.getElementById('outputBox').textContent).then(() => {
+      const btn = document.getElementById('copyBtn');
+      btn.textContent = '✓ Kopiert!';
+      btn.style.background = 'var(--success)';
+      setTimeout(() => { btn.textContent = 'Kopieren'; btn.style.background = ''; }, 2000);
+    });
+  }
+
+  function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+</script>
+</body>
+</html>
